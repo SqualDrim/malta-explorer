@@ -1,26 +1,25 @@
 {
-  "name": "malta-explorer",
+  "name": "comparateur-hotels",
+  "version": "1.0.0",
   "private": true,
-  "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --open",
     "build": "vite build",
     "preview": "vite preview",
-    "predeploy": "npm run build",
-    "deploy": "gh-pages -d dist"
+    "test": "node --test"
   },
   "dependencies": {
-    "@react-google-maps/api": "^2.19.3",
-    "lucide-react": "^0.446.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "leaflet": "^1.9.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^18.3.5",
-    "@types/react-dom": "^18.3.0",
-    "@vitejs/plugin-react": "^4.3.1",
-    "gh-pages": "^6.3.0",
-    "vite": "^5.4.3"
+    "@vitejs/plugin-react": "^6.4.0",
+    "vite": "^8.4.6"
   }
 }

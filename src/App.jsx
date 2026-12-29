@@ -1,145 +1,221 @@
-import React, { Suspense } from 'react'
-import { LoadScript } from '@react-google-maps/api'
-import { AppProvider, useApp } from './context/AppContext'
-import BottomNav from './components/layout/BottomNav'
-import MapPage from './pages/MapPage'
-import ExplorePage from './pages/ExplorePage'
-import ListsPage from './pages/ListsPage'
-import locationsData from './assets/locations.json'
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Login from './components/Login.jsx';
+import SearchForm from './components/SearchForm.jsx';
+import Criteria from './components/Criteria.jsx';
+import GoogleKey from './components/GoogleKey.jsx';
+import QuickFilters from './components/QuickFilters.jsx';
+import MapView from './components/MapView.jsx';
+import NearForm from './components/NearForm.jsx';
+import Weights from './components/Weights.jsx';
+import Plot from './components/Plot.jsx';
+import Compare from './components/Compare.jsx';
+import HotelCard from './components/HotelCard.jsx';
+import { DEFAULT_WEIGHTS, gradeAll, kindOf, low, passes, priceSteps, quickFilters, SORTS, TABS } from './lib/hotels.js';
+import { addDays, longDay, money, nextFriday, nights, plural, today } from './lib/format.js';
+import { runSearch } from './lib/search.js';
+import { useStored } from './lib/useStored.js';
 
-// IMPORTANT: declare outside component to prevent re-creation on every render
-const GOOGLE_MAPS_LIBRARIES = ['places']
-
-function LoadingScreen() {
-  return (
-    <div style={{
-      position: 'fixed', inset: 0,
-      background: 'var(--ocean-900)',
-      display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center',
-      gap: '1rem',
-    }}>
-      <div style={{ position: 'relative', width: 64, height: 64 }}>
-        <div style={{
-          position: 'absolute', inset: 0, borderRadius: '50%',
-          border: '4px solid rgba(11,110,155,0.3)',
-        }} />
-        <div style={{
-          position: 'absolute', inset: 0, borderRadius: '50%',
-          borderTop: '4px solid var(--sea-400)',
-          animation: 'spin 1s linear infinite',
-        }} />
-        <div style={{
-          position: 'absolute', inset: 0,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#48ceff" strokeWidth="2">
-            <path d="M12 22s-8-4.5-8-11.8A8 8 0 0 1 12 2a8 8 0 0 1 8 8.2c0 7.3-8 11.8-8 11.8z"/>
-            <circle cx="12" cy="10" r="3"/>
-          </svg>
-        </div>
-      </div>
-      <div style={{ textAlign: 'center' }}>
-        <p style={{ fontFamily: 'var(--font-display)', fontWeight: 700, color: 'white', fontSize: '1.125rem' }}>
-          Malta Explorer
-        </p>
-        <p style={{ color: 'rgba(255,255,255,0.4)', fontSize: '0.75rem', marginTop: 4 }}>
-          Chargement de la carte…
-        </p>
-      </div>
-    </div>
-  )
-}
-
-function AppShell() {
-  const { state } = useApp()
-  const { activeTab } = state
-  const navHeight = 64
-
-  return (
-    <div className="app-shell">
-      {/* Page content */}
-      <div className="page-container" style={{ paddingBottom: navHeight }}>
-        {/* Map is always mounted to preserve map state */}
-        <div className={`page-slide ${activeTab === 'map' ? 'active' : 'inactive'}`}>
-          <MapPage locations={locationsData} />
-        </div>
-
-        <div className={`page-slide ${activeTab === 'explore' ? 'active' : 'inactive'}`}>
-          <ExplorePage locations={locationsData} />
-        </div>
-
-        <div className={`page-slide ${activeTab === 'lists' ? 'active' : 'inactive'}`}>
-          <ListsPage locations={locationsData} />
-        </div>
-      </div>
-
-      {/* Bottom navigation */}
-      <BottomNav />
-    </div>
-  )
-}
-
-function MissingKeyScreen() {
-  return (
-    <div style={{
-      position: 'fixed', inset: 0,
-      background: 'var(--ocean-900)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '1.5rem',
-    }}>
-      <div style={{
-        background: 'rgba(255,255,255,0.05)',
-        backdropFilter: 'blur(12px)',
-        border: '1px solid rgba(245,158,11,0.3)',
-        borderRadius: 24,
-        padding: '2rem',
-        maxWidth: 380,
-        width: '100%',
-        textAlign: 'center',
-      }}>
-        <p style={{ fontSize: '2rem', marginBottom: '1rem' }}>🔑</p>
-        <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, color: 'white', fontSize: '1.125rem', marginBottom: '0.5rem' }}>
-          Clé API manquante
-        </h2>
-        <p style={{ color: 'rgba(255,255,255,0.5)', fontSize: '0.875rem', lineHeight: 1.6 }}>
-          Ajoutez votre clé Google Maps dans le fichier{' '}
-          <code style={{ color: 'var(--amber-400)', background: 'rgba(245,158,11,0.1)', padding: '0 4px', borderRadius: 4 }}>.env</code> :
-        </p>
-        <pre style={{
-          marginTop: '0.75rem', padding: '0.75rem',
-          borderRadius: 12, background: 'var(--ocean-800)',
-          textAlign: 'left', fontSize: '0.75rem',
-          color: '#34d399', fontFamily: 'monospace', overflowX: 'auto',
-        }}>
-          VITE_GOOGLE_MAPS_API_KEY=votre_cle
-        </pre>
-        <p style={{ color: 'rgba(255,255,255,0.3)', fontSize: '0.75rem', marginTop: '0.75rem' }}>
-          Puis redémarrez le serveur de développement.
-        </p>
-      </div>
-    </div>
-  )
-}
+const PAGE = 20;
+const firstDay = nextFriday();
+const EMPTY = { stars: [], score: 0, min: 0, max: 0, cancel: false, breakfast: false, amenities: [] };
+const FORM = { dest: '', from: firstDay, to: addDays(firstDay, 2), adults: 2, rooms: 1, kids: [], currency: 'EUR', ...EMPTY };
 
 export default function App() {
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+  const [form, setForm] = useStored('hotels-form', FORM);
+  const [weights, setWeights] = useStored('hotels-weights', DEFAULT_WEIGHTS);
+  const [config, setConfig] = useState({ google: false, googlePages: 3 });
+  const [asked, setAsked] = useState(null);
+  const [data, setData] = useState({ hotels: [], place: null, notes: [] });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState('main');
+  const [chosen, setChosen] = useState([]);
+  const [near, setNear] = useState(null);
+  const [name, setName] = useState('');
+  const [sort, setSort] = useState('price');
+  const [shown, setShown] = useState(PAGE);
+  const [picked, setPicked] = useState([]);
+  const [focus, setFocus] = useState(null);
+  const run = useRef(null);
 
-  if (!apiKey || apiKey === 'VOTRE_CLE_API_ICI') {
-    return <MissingKeyScreen />
+  useEffect(() => {
+    loadConfig();
+    // Des dates passées, gardées d'une visite précédente, sont remplacées.
+    setForm((f) => (f.from < today() ? { ...f, from: FORM.from, to: FORM.to } : f));
+    return () => run.current?.abort.abort();
+  }, []);
+
+  const loadConfig = () => fetch('/api/config').then((r) => r.json()).then(setConfig).catch(() => {});
+
+  async function search(next = form) {
+    run.current?.abort.abort();
+    const abort = new AbortController();
+    const mine = (run.current = { abort, job: null });
+    const live = () => run.current === mine && !abort.signal.aborted;
+    setForm(next);
+    setAsked(next);
+    setBusy(true);
+    setError('');
+    setData({ hotels: [], place: null, notes: [] });
+    setTab('main');
+    setChosen([]);
+    setNear(null);
+    setPicked([]);
+    setFocus(null);
+    setShown(PAGE);
+    try {
+      mine.job = await runSearch(next, config, (d) => live() && setData(d), abort.signal);
+      if (live()) await mine.job.more();
+    } catch (e) {
+      if (live()) setError(e.message);
+    }
+    if (live()) setBusy(false);
   }
 
+  async function searchMore() {
+    const mine = run.current;
+    setBusy(true);
+    try {
+      await mine.job.more();
+    } catch (e) {
+      if (run.current === mine) setError(e.message);
+    }
+    if (run.current === mine) setBusy(false);
+  }
+
+  const n = asked ? nights(asked.from, asked.to) : 1;
+  const currency = asked?.currency ?? 'EUR';
+  const night = (h) => low(h) / n;
+  const format = (v) => money(v, currency);
+
+  const graded = useMemo(
+    () => gradeAll(data.hotels.map((h) => ({ ...h, kind: kindOf(h) })), data.place, weights),
+    [data.hotels, data.place, weights],
+  );
+  const counts = useMemo(() => {
+    const c = { main: 0, flat: 0, odd: 0 };
+    for (const h of graded) c[h.kind]++;
+    return c;
+  }, [graded]);
+  const inTab = useMemo(
+    () => graded.filter((h) => h.kind === tab && h.name.toLowerCase().includes(name.trim().toLowerCase())),
+    [graded, tab, name],
+  );
+  // Les tranches de prix restent fixes tant que l'une d'elles est cochée.
+  const steps = useRef(null);
+  if (!chosen.some((c) => /^p\d$/.test(c))) steps.current = priceSteps(graded.filter((h) => h.kind === tab).map(night));
+  const groups = quickFilters({ steps: steps.current, night, format, near });
+  const visible = inTab.filter((h) => passes(h, groups, chosen)).sort(SORTS[sort][1]);
+
+  const change = (setter) => (v) => {
+    setter(v);
+    setShown(PAGE);
+  };
+  const toggle = change((key) => setChosen((c) => (c.includes(key) ? c.filter((x) => x !== key) : [...c, key])));
+  const pick = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < 4 ? [...p, id] : p));
+
+  function showInList(id) {
+    const i = visible.findIndex((h) => h.id === id);
+    if (i < 0) return;
+    if (i >= shown) setShown(i + 5);
+    setFocus({ id });
+    setTimeout(() => document.getElementById(`h-${id}`)?.scrollIntoView({ block: 'center' }), 50);
+  }
+  function showOnMap(id) {
+    setFocus({ id, map: true });
+    document.getElementById('map')?.scrollIntoView({ block: 'center' });
+  }
+
+  if (config.locked) return <Login ready={config.ready} onOpen={loadConfig} />;
+
+  const info = TABS[tab];
+  const total = graded.length;
   return (
-    <AppProvider>
-      <LoadScript
-        googleMapsApiKey={apiKey}
-        libraries={GOOGLE_MAPS_LIBRARIES}
-        loadingElement={<LoadingScreen />}
-        language="fr"
-        region="MT"
-      >
-        <AppShell />
-      </LoadScript>
-    </AppProvider>
-  )
+    <>
+      <header>
+        <h1>Comparateur d'hôtels</h1>
+        <p>Les prix de plusieurs vendeurs comparés en direct, hôtel par hôtel.</p>
+        <SearchForm form={form} onChange={setForm} onSearch={() => search()} busy={busy} />
+      </header>
+      <main>
+        <details open={window.innerWidth > 940} id="fd">
+          <summary>Critères</summary>
+          <Criteria form={form} onChange={setForm} onSearch={() => search()} onReset={() => setForm({ ...form, ...EMPTY })} ready={!!form.dest.trim()} />
+          {config.canSetKey && <GoogleKey active={config.google} onSaved={() => setConfig((c) => ({ ...c, google: true }))} />}
+        </details>
+        <section aria-label="Résultats">
+          {error && <p className="warn" role="alert">{error}</p>}
+          {!asked && (
+            <div className="empty">
+              <h2>Où partez-vous ?</h2>
+              <p>Indiquez une destination et vos dates, puis lancez la recherche.</p>
+              <div className="acts">
+                {['Paris', 'Rome', 'Lisbonne', 'Barcelone'].map((dest) => (
+                  <button key={dest} type="button" className="plain" onClick={() => search({ ...form, dest })}>{dest}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {data.notes.map((t) => <p className="warn" key={t}>{t}</p>)}
+          {asked && data.place && (
+            <>
+              <section id="ia" aria-label="Carte">
+                <h2>Où loger à {data.place.name}</h2>
+                <p className="status">{data.place.full}</p>
+                <MapView hotels={visible} center={data.place} near={near} focus={focus} night={night} format={format} onOpen={showInList} />
+                <NearForm city={data.place.name} near={near} onNear={(p) => {
+                  setNear(p);
+                  setChosen((c) => (p ? [...new Set([...c, 'near'])] : c.filter((x) => x !== 'near')));
+                }} />
+              </section>
+              {total > 0 && <QuickFilters groups={groups} hotels={inTab} chosen={chosen} onToggle={toggle} onClear={() => setChosen([])} />}
+              <div id="kind" role="group" aria-label="Catégorie d'hébergement">
+                {Object.entries(TABS).map(([k, t]) => (
+                  <button key={k} type="button" className="chip" aria-pressed={k === tab} onClick={() => { setTab(k); setChosen(chosen.filter((c) => c === 'near')); setShown(PAGE); }}>
+                    {t.label} ({counts[k]})
+                  </button>
+                ))}
+                {info.note && <p className="cap">{info.note}</p>}
+              </div>
+              <div className="top">
+                <h2 aria-live="polite">
+                  {visible.length ? `${visible.length}${visible.length < counts[tab] ? ` sur ${counts[tab]}` : ''} ${counts[tab] > 1 ? info.many : info.one}` : busy ? 'Recherche en cours…' : info.none}
+                </h2>
+                <label>Nom de l'hôtel<input value={name} onChange={(e) => change(setName)(e.target.value)} autoComplete="off" /></label>
+                <label>Trier par
+                  <select value={sort} onChange={(e) => change(setSort)(e.target.value)}>
+                    {Object.entries(SORTS).map(([k, [label]]) => <option key={k} value={k}>{label}</option>)}
+                  </select>
+                </label>
+              </div>
+              <p className="status">
+                {longDay(asked.from)} au {longDay(asked.to)}, {plural(n, 'nuit', 'nuits')}. Prix de tout le séjour pour {plural(asked.adults, 'adulte', 'adultes')}
+                {asked.kids.length > 0 && ` et ${plural(asked.kids.length, 'enfant', 'enfants')}`}, {plural(asked.rooms, 'chambre', 'chambres')}.
+              </p>
+              <Weights weights={weights} onChange={setWeights} />
+              {(busy || run.current?.job?.canMore()) && (
+                <div id="deep">
+                  <span aria-live="polite">{busy ? `${plural(total, 'adresse trouvée', 'adresses trouvées')}, la recherche continue…` : `${total} adresses trouvées, et il peut en rester.`}</span>
+                  {!busy && <button type="button" className="plain" onClick={searchMore}>Chercher encore plus d'hôtels</button>}
+                </div>
+              )}
+              {visible.length > 1 && <Plot hotels={visible} night={night} format={format} onOpen={showInList} />}
+              {picked.length > 0 && <Compare hotels={graded.filter((h) => picked.includes(h.id))} n={n} format={format} onRemove={pick} />}
+              <ul id="list">
+                {visible.slice(0, shown).map((h) => (
+                  <HotelCard key={h.id} hotel={h} n={n} format={format} hit={focus?.id === h.id && !focus.map} picked={picked.includes(h.id)} full={picked.length >= 4} onPick={() => pick(h.id)} onMap={() => showOnMap(h.id)} />
+                ))}
+              </ul>
+              {visible.length > shown && <button type="button" className="plain" onClick={() => setShown(shown + PAGE)}>Afficher plus d'hôtels</button>}
+            </>
+          )}
+          {asked && !data.place && busy && <p className="status">Recherche de {asked.dest}…</p>}
+        </section>
+      </main>
+      <footer>
+        <p>Prix fournis par Trivago{config.google && ' et Google Hotels'}. Les chambres, les conditions et la taxe de séjour peuvent différer d'un vendeur à l'autre : vérifiez sur le site avant de réserver.</p>
+        <p>Lieux : Nominatim. Carte : © les contributeurs d'OpenStreetMap.</p>
+      </footer>
+    </>
+  );
 }

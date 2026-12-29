@@ -1,0 +1,14 @@
+import { useEffect, useState } from 'react';
+
+/** Un état React gardé dans ce navigateur. */
+export function useStored(key, initial) {
+  const [value, setValue] = useState(() => {
+    try {
+      return { ...initial, ...JSON.parse(localStorage.getItem(key) || '{}') };
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => localStorage.setItem(key, JSON.stringify(value)), [key, value]);
+  return [value, setValue];
+}
